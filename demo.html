@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Order Validator — offline demo</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; }
+  textarea { width: 100%; height: 260px; font-family: monospace; }
+  button { padding: .5rem 1.2rem; margin: .6rem 0; }
+  .ok { color: #137333; } .fail { color: #b3261e; }
+  li { margin: .2rem 0; }
+</style>
+</head>
+<body>
+<h1>Order Validator — offline demo</h1>
+<p>Paste one order as JSON and validate it. Everything runs in your browser;
+nothing is sent or stored. Sample data below is fictional.</p>
+<textarea id="input">{
+  "order_id": "DEMO-1",
+  "customer": {"name": "Demo Customer", "email": "demo@example.com", "phone": "۰۹۱۲۱۲۳۴۵۶۷"},
+  "shipping": {"city": "Tehran", "postal_code": "۱۲۳۴۵۶۷۸۹۰"},
+  "items": [{"sku": "BOOK-1", "quantity": 2, "unit_price": 150000}],
+  "currency": "IRR",
+  "total": 300000,
+  "status": "paid",
+  "created_at": "2026-12-27"
+}</textarea>
+<br><button id="run">Validate</button>
+<div id="out"></div>
+<script>
+const fa = "۰۱۲۳۴۵۶۷۸۹", ar = "٠١٢٣٤٥٦٧٨٩";
+const norm = s => String(s ?? "").replace(/[۰-۹٠-٩]/g, c =>
+  fa.includes(c) ? fa.indexOf(c) : ar.indexOf(c));
+const STATUSES = ["pending","paid","shipped","delivered","cancelled","refunded"];
+function validate(o) {
+  const issues = [];
+  const add = (f, m) => issues.push(f + ": " + m);
+  if (!String(o.order_id ?? "").trim()) add("order_id", "required");
+  const c = o.customer || {};
+  if (!String(c.name ?? "").trim()) add("customer.name", "required");
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(c.email || "")) add("customer.email", "invalid email");
+  let phone = norm(c.phone).replace(/[\s-]/g, "");
+  if (phone.startsWith("00")) phone = "+" + phone.slice(2);
+  if (!/^\+?\d{10,15}$/.test(phone)) add("customer.phone", "must be 10-15 digits");
+  const s = o.shipping || {};
+  if (!String(s.city ?? "").trim()) add("shipping.city", "required");
+  if (!/^\d{5,10}$/.test(norm(s.postal_code).replace(/[\s-]/g, "")))
+    add("shipping.postal_code", "must be 5-10 digits");
+  const items = Array.isArray(o.items) ? o.items : [];
+  if (!items.length) add("items", "at least one item required");
+  let sum = 0; const seen = new Set();
+  items.forEach((it, i) => {
+    if (!String(it.sku ?? "").trim()) add(`items[${i}].sku`, "required");
+    else if (seen.has(it.sku)) add(`items[${i}].sku`, "duplicate sku");
+    seen.add(it.sku);
+    if (!Number.isInteger(it.quantity) || it.quantity < 1) add(`items[${i}].quantity`, "positive integer required");
+    if (typeof it.unit_price !== "number" || it.unit_price < 0) add(`items[${i}].unit_price`, "non-negative number required");
+    sum += (it.quantity || 0) * (it.unit_price || 0);
+  });
+  if (!/^[A-Z]{3}$/.test(o.currency || "")) add("currency", "3-letter uppercase ISO code required");
+  if (typeof o.total !== "number" || o.total < 0) add("total", "non-negative number required");
+  else if (items.length && Math.abs(o.total - sum) > 0.01)
+    add("total", `does not match items sum ${sum}`);
+  if (!STATUSES.includes(o.status)) add("status", "must be one of " + STATUSES.join(", "));
+  return issues;
+}
+document.getElementById("run").onclick = () => {
+  const out = document.getElementById("out");
+  let order;
+  try { order = JSON.parse(document.getElementById("input").value); }
+  catch (e) { out.innerHTML = '<p class="fail">Invalid JSON: ' + e.message + "</p>"; return; }
+  const issues = validate(order);
+  out.innerHTML = issues.length
+    ? '<p class="fail"><strong>Invalid order</strong></p><ul>' +
+      issues.map(i => "<li>" + i + "</li>").join("") + "</ul>"
+    : '<p class="ok"><strong>Valid order.</strong> No issues found.</p>';
+};
+</script>
+</body>
+</html>
